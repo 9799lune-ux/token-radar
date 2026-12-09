@@ -150,9 +150,9 @@ td.num, th.num { text-align: right; font-family: var(--mono); white-space: nowra
 .detail .big { font-family: var(--mono); font-size: 27px; font-weight: 700; color: var(--accent); margin: 10px 0 2px; }
 .detail .big small { display: block; font-size: 12px; color: var(--muted); font-weight: 400; margin-top: 3px; letter-spacing: 0.02em; }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin: 12px 0; font-size: 12.5px; }
-.facts div { display: flex; justify-content: space-between; border-bottom: 1px dashed var(--line-soft); padding: 3px 0; }
-.facts span { color: var(--faint); }
-.facts b { font-family: var(--mono); font-weight: 600; }
+.facts div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px dashed var(--line-soft); padding: 3px 0; }
+.facts span { color: var(--faint); flex: none; }
+.facts b { font-family: var(--mono); font-weight: 600; text-align: right; overflow-wrap: anywhere; }
 .breakdown { margin: 12px 0 4px; }
 .brow { display: grid; grid-template-columns: 128px 1fr 64px; gap: 10px; align-items: center; font-size: 12px; padding: 4px 0; }
 .brow .bl { color: var(--muted); }
@@ -173,6 +173,28 @@ td.num, th.num { text-align: right; font-family: var(--mono); white-space: nowra
 }
 .farm .ct { display: block; margin-top: 3px; font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
 .detail .hint { color: var(--muted); font-size: 13px; }
+
+/* method & exclusions funnel */
+.funnel { display: flex; flex-direction: column; gap: 6px; margin: 12px 0 4px; }
+.fstage { display: grid; grid-template-columns: 240px 52px 1fr; gap: 12px; align-items: center; font-size: 13px; }
+.fstage .fbar { height: 12px; background: var(--line-soft); border-radius: 4px; overflow: hidden; }
+.fstage .fbar i { display: block; height: 100%; background: var(--accent-dim); border-radius: 4px; }
+.fstage.hero .fbar i { background: var(--accent); }
+.fstage .fn { font-family: var(--mono); font-weight: 650; color: #fff; text-align: right; }
+.fstage.hero .fn { color: var(--accent); }
+.fstage .fl { color: var(--muted); }
+.funnel-grid { margin-top: 14px; }
+
+/* detail model range */
+.range { margin: 8px 0 4px; }
+.range-head { font-family: var(--mono); font-size: 13.5px; color: var(--muted); }
+.range-head b { color: var(--text); font-weight: 650; }
+.rangebar { position: relative; height: 6px; background: var(--line-soft); border-radius: 3px; margin: 8px 0 6px; }
+.rangebar i {
+  position: absolute; top: -3px; width: 3px; height: 12px; margin-left: -1px;
+  background: var(--gold); border-radius: 2px;
+}
+.range-note { font-size: 11.5px; color: var(--faint); line-height: 1.5; }
 
 /* live reference */
 .live table.mini td { font-size: 12.5px; }

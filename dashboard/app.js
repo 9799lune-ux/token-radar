@@ -86,6 +86,74 @@
     }).join('') +
     '</tbody></table>';
 
+  // ---------- method & exclusions funnel ----------
+  (function renderFunnel() {
+    var ex = st.excluded || {};
+    var stages = [
+      { n: st.scanned, label: 'protocols scanned in the sealed snapshot' },
+      { n: st.pre_token, label: 'record no token (no market cap, CoinGecko id or symbol)' },
+      { n: st.rankable, label: 'rankable after exclusions' },
+      { n: st.board_size, label: 'ranked on the board (watchlist ' + st.watchlist_covered + '/' + st.watchlist_size + ' inside)', hero: true },
+    ];
+    var max = st.scanned || 1;
+    var reasons = [
+      ['Already trade a token — they price the anchors instead', ex.live_token],
+      ['Wrapped, staked, bridged or CEX category', ex.excluded_category],
+      ['Version-suffixed name (a later deployment of a token protocol)', ex.version_suffix],
+      ['Wrapped / staked / staking in the name', ex.wrapped_staked_name],
+      ['Exchange-prefixed name', ex.exchange_prefix],
+    ];
+    el('funnel').innerHTML =
+      '<div class="funnel">' + stages.map(function (s) {
+        var w = Math.max(4, Math.round(100 * s.n / max));
+        return '<div class="fstage' + (s.hero ? ' hero' : '') + '"><span class="fbar"><i style="width:' + w + '%"></i></span>' +
+          '<span class="fn">' + s.n + '</span><span class="fl">' + esc(s.label) + '</span></div>';
+      }).join('') + '</div>' +
+      '<div class="method-grid funnel-grid"><div>' +
+      '<h3>Set aside, by first matching reason</h3>' +
+      '<table class="mini"><thead><tr><th>Reason</th><th class="num">Protocols</th></tr></thead><tbody>' +
+      reasons.map(function (r) {
+        return '<tr><td>' + esc(r[0]) + '</td><td class="num">' + (r[1] === undefined ? '—' : r[1]) + '</td></tr>';
+      }).join('') +
+      '</tbody></table></div><div>' +
+      '<h3>The pricing formula</h3>' +
+      '<p class="formula">implied = anchor(category) × TVL × damp(TVL) × growth(7d) × age(days tokenless)</p>' +
+      '<p class="note">anchor = shrink(median peer mcap/TVL, global median, k = ' + DATA.model.shrink_k + '), peers capped at ' +
+      fmtMult(DATA.model.ratio_cap) + ', anchor clamped to ' + fmtMult(DATA.model.anchor_floor) + '–' + fmtMult(DATA.model.anchor_cap) +
+      '; damp = 1 / (1 + ' + DATA.model.damp_rate + ' × max(0, log10(TVL) − ' + DATA.model.damp_pivot_log10 + ')); growth = 1 + ' +
+      DATA.model.growth_weight + ' × clamp(7d change, ' + DATA.model.growth_floor + '%, +' + DATA.model.growth_cap + '%); age = ' +
+      DATA.model.age_base + ' + ' + DATA.model.age_span + ' × min(days, ' + DATA.model.age_full_days + ') / ' + DATA.model.age_full_days +
+      ', with zombie discounts for old protocols whose TVL shrinks. Every input is printed in the detail panel, so any row can be recomputed by hand.</p>' +
+      '</div></div>';
+  })();
+
+  // ---------- model range (anchor-1.1) ----------
+  var anchorByCat = {};
+  DATA.anchors.forEach(function (a) { anchorByCat[a.category] = a; });
+  function shrinkAnchor(value, samples) {
+    var k = DATA.model.shrink_k;
+    var v = (samples * value + k * DATA.global_median) / (samples + k);
+    return Math.min(DATA.model.anchor_cap, Math.max(DATA.model.anchor_floor, v));
+  }
+  /** Range around the point estimate: shrunk peer IQR when the category has ≥4 live peers, else ±25%. */
+  function rangeFor(r) {
+    var a = anchorByCat[r.category || '(uncategorised)'];
+    var anchor = r.model.anchor;
+    var loA, hiA, basis;
+    if (a && a.q1 !== null && a.q1 !== undefined && a.q3 !== null && a.q3 !== undefined) {
+      loA = shrinkAnchor(a.q1, a.samples);
+      hiA = shrinkAnchor(a.q3, a.samples);
+      basis = 'interquartile range of ' + a.samples + ' live peers, shrunk like the anchor';
+    } else {
+      loA = Math.max(DATA.model.anchor_floor, anchor * 0.75);
+      hiA = Math.min(DATA.model.anchor_cap, anchor * 1.25);
+      basis = '±25% fallback — fewer than 4 live peers in this category';
+    }
+    var lo = Math.round(r.implied_value_usd * loA / anchor);
+    var hi = Math.round(r.implied_value_usd * hiA / anchor);
+    return { lo: Math.min(lo, r.implied_value_usd), hi: Math.max(hi, r.implied_value_usd), loA: loA, hiA: hiA, basis: basis };
+  }
+
   // ---------- controls ----------
   var categories = [];
   var chains = [];
@@ -183,10 +251,15 @@
       : m.anchor_source + ' median of ' + m.anchor_samples + ' live peers';
     var eq = fmtMult(m.anchor) + ' anchor × ' + fmtUsd(r.tvl_usd) + ' TVL × ' + m.damp.toFixed(3) + ' damp × ' +
       m.growth_mult.toFixed(3) + ' growth × ' + m.age_mult.toFixed(3) + ' age = <b>' + fmtFull(r.implied_value_usd) + '</b>';
+    var rg = rangeFor(r);
+    var pos = rg.hi > rg.lo ? Math.round(100 * (r.implied_value_usd - rg.lo) / (rg.hi - rg.lo)) : 50;
     box.innerHTML =
       '<div class="d-head"><div><h2>' + esc(r.name) + (r.watchlist ? '<span class="badge">WATCHLIST</span>' : '') + '</h2>' +
       '<div class="d-slug">' + esc(r.slug) + ' · rank #' + r.rank + ' of ' + rows.length + '</div></div></div>' +
       '<div class="big">' + fmtUsd(r.implied_value_usd) + ' <small>implied value if a token launched on this record</small></div>' +
+      '<div class="range"><div class="range-head">model range <b>' + fmtUsd(rg.lo) + ' – ' + fmtUsd(rg.hi) + '</b></div>' +
+      '<div class="rangebar" aria-hidden="true"><i style="left:' + pos + '%"></i></div>' +
+      '<div class="range-note">anchors ' + fmtMult(rg.loA) + ' – ' + fmtMult(rg.hiA) + ' · ' + esc(rg.basis) + '. A model range, not a prediction.</div></div>' +
       '<div class="facts">' +
       fact('Category', esc(r.category || '—')) +
       fact('TVL', fmtFull(r.tvl_usd)) +
@@ -202,7 +275,7 @@
       brow('Growth ×', m.growth_mult.toFixed(3), (m.growth_mult - 0.8) / 0.55) +
       brow('Age ×', m.age_mult.toFixed(3), (m.age_mult - 0.55) / 0.45) +
       '</div>' +
-      '<p class="note">Anchor: ' + esc(anchorNote) + '. Growth uses the 7d change clamped to −50%…+100% at 0.35 weight; age rewards time run tokenless and discounts old protocols with shrinking TVL.</p>' +
+      '<p class="note">Anchor: ' + esc(anchorNote) + '. Growth uses the 7d change clamped to −50%…+100% at 0.35 weight; age rewards time run tokenless and discounts old protocols with shrinking TVL. The range reprices the same record at the shrunk first and third quartiles of the category\'s live peers (or ±25% of the anchor with fewer than four peers): range = implied × quartile anchor ÷ anchor, every other factor unchanged.</p>' +
       '<div class="eq">' + eq + '</div>' +
       '<h3>Farm plan</h3>' +
       '<ol class="farm">' + r.farm_steps.map(function (s) {

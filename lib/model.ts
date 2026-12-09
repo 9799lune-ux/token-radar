@@ -1,4 +1,10 @@
-// Token Launch Radar — value model "anchor-1".
+// Token Launch Radar — value model "anchor-1.1".
+//
+// anchor-1.1 keeps anchor-1's ranking formula and every implied value byte-identical; it adds
+// presentation and evidence around the same numbers: each category anchor now also carries the
+// interquartile range of its live peers' multiples (the dashboard turns it into a model range
+// beside the point estimate), the radar stats count why pre-token protocols were excluded, and
+// every farm plan gains one step derived from the protocol's own 7d change, chains and age.
 //
 // The board ranks protocols that record no token (no market cap, no CoinGecko id, no symbol in the
 // sealed DefiLlama snapshot) by an implied value: what a token might be worth if the protocol's
@@ -42,7 +48,7 @@ export interface Snapshot {
   watchlist: string[];
 }
 
-export const MODEL_VERSION = 'anchor-1';
+export const MODEL_VERSION = 'anchor-1.1';
 
 export const MODEL = {
   shrink_k: 4,
@@ -69,6 +75,9 @@ export interface CategoryAnchor {
   category: string;
   samples: number;
   median: number | null;
+  /** Interquartile range of the capped peer multiples; null under 4 samples, where the dashboard falls back to ±25%. */
+  q1: number | null;
+  q3: number | null;
   anchor: number;
   source: 'category' | 'blended' | 'global';
 }
@@ -130,6 +139,14 @@ export interface RadarData {
     watchlist_covered: number;
     board_size: number;
     live_reference: number;
+    /** Why scanned protocols are not on the board; pre-token exclusions count the first matching reason. */
+    excluded: {
+      live_token: number;
+      excluded_category: number;
+      version_suffix: number;
+      wrapped_staked_name: number;
+      exchange_prefix: number;
+    };
   };
   anchors: CategoryAnchor[];
   rows: BoardRow[];
@@ -153,6 +170,14 @@ function median(values: number[]): number {
   return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
+/** Linear-interpolation quantile (the common type-7 definition) of an ascending-sorted list. */
+function quantile(sorted: number[], q: number): number {
+  const pos = (sorted.length - 1) * q;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  return lo === hi ? sorted[lo]! : sorted[lo]! + (sorted[hi]! - sorted[lo]!) * (pos - lo);
+}
+
 /** Whole days from listed_at to as_of; null when either date is missing or unparseable. */
 export function ageDays(asOf: string, listedAt: string | null): number | null {
   if (listedAt === null) return null;
@@ -171,23 +196,32 @@ const VERSIONED = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
 const EXCLUDED_CATEGORIES = new Set(['Bridge', 'Canonical Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC', 'CEX']);
 const EXCHANGE_PREFIXES = ['Binance', 'Coinbase', 'Bybit', 'Kraken', 'Bitget', 'OKX', 'Bitfinex', 'Gemini'];
 
+export type ExclusionReason = 'excluded_category' | 'version_suffix' | 'wrapped_staked_name' | 'exchange_prefix';
+
 /**
- * Whether the board may rank a protocol: it records no token and is not a wrapped, staked or
- * bridged product of a token that already trades — the house watchlist rule, applied to every row.
+ * Why a pre-token protocol is kept off the board, or null when it may rank: it is a wrapped,
+ * staked or bridged product of a token that already trades — the house watchlist rule, applied
+ * to every row. Reasons are tested in this order, so exclusion counts name the first match.
  */
+export function exclusionReason(p: SnapshotProtocol): ExclusionReason | null {
+  if (p.category !== null && EXCLUDED_CATEGORIES.has(p.category)) return 'excluded_category';
+  if (VERSIONED.test(p.name)) return 'version_suffix';
+  if (/\b(wrapped|staked|staking)\b/i.test(p.name)) return 'wrapped_staked_name';
+  if (EXCHANGE_PREFIXES.some((e) => p.name.startsWith(e))) return 'exchange_prefix';
+  return null;
+}
+
+/** Whether the board may rank a protocol: it records no token and no exclusion reason applies. */
 export function isRankable(p: SnapshotProtocol): boolean {
-  if (!isPreToken(p)) return false;
-  if (p.category !== null && EXCLUDED_CATEGORIES.has(p.category)) return false;
-  if (VERSIONED.test(p.name)) return false;
-  if (/\b(wrapped|staked|staking)\b/i.test(p.name)) return false;
-  if (EXCHANGE_PREFIXES.some((e) => p.name.startsWith(e))) return false;
-  return true;
+  return isPreToken(p) && exclusionReason(p) === null;
 }
 
 /**
  * Category anchors from the snapshot's live-token protocols: for each category, the median
  * mcap/TVL of peers whose token already trades, shrunk toward the global median with weight
- * k = 3 pseudo-samples, then clamped. A category with no live peer prices at the global median.
+ * k = 4 pseudo-samples (MODEL.shrink_k), then clamped. A category with no live peer prices at
+ * the global median. With at least 4 peers the anchor also carries their multiples' interquartile
+ * range, which the dashboard shrinks the same way to price a model range beside the point estimate.
  */
 export function categoryAnchors(snapshot: Snapshot): { globalMedian: number; anchors: CategoryAnchor[]; byCategory: Map<string, CategoryAnchor> } {
   const ratiosByCategory = new Map<string, number[]>();
@@ -211,11 +245,14 @@ export function categoryAnchors(snapshot: Snapshot): { globalMedian: number; anc
     const ratios = ratiosByCategory.get(category) ?? [];
     const n = ratios.length;
     const med = n > 0 ? median(ratios) : null;
+    const sorted = [...ratios].sort((a, b) => a - b);
     const shrunk = med === null ? globalMedian : (n * med + MODEL.shrink_k * globalMedian) / (n + MODEL.shrink_k);
     const anchor: CategoryAnchor = {
       category,
       samples: n,
       median: med === null ? null : round4(med),
+      q1: n >= 4 ? round4(quantile(sorted, 0.25)) : null,
+      q3: n >= 4 ? round4(quantile(sorted, 0.75)) : null,
       anchor: round4(clamp(shrunk, MODEL.anchor_floor, MODEL.anchor_cap)),
       source: n === 0 ? 'global' : n >= 6 ? 'category' : 'blended',
     };
@@ -450,8 +487,66 @@ function watchFor(family: Family, name: string): string {
 }
 
 /**
+ * The one step that belongs to this protocol alone, generated from its own figures: a hot or
+ * falling 7d TVL change stages the entry, a multi-chain record repeats the core action on the
+ * second chain, and a young or long-tokenless record plays the signal its age makes scarce.
+ * Every row gets exactly one, and it quotes the row's actual numbers.
+ */
+function tailoredStep(p: SnapshotProtocol, age: number | null, gas: number, capital: number): FarmStep {
+  const ch = p.change_7d;
+  if (ch !== null && ch >= 10) {
+    return {
+      text: `Stage the entry in two tranches a week apart instead of all at once: ${p.name}'s TVL is up ${ch.toFixed(1)}% in seven days, so the second tranche lands after any spike cools and the account shows two separate weeks of activity.`,
+      cost: `about ${money(gas)} of extra gas`,
+      time: '5 minutes, twice',
+    };
+  }
+  if (ch !== null && ch <= -10) {
+    return {
+      text: `Start with a trial position of about a quarter of the ${money(capital)} and add the rest only after ${p.name}'s TVL stops falling for a full week: it is down ${Math.abs(ch).toFixed(1)}% in seven days, and farming into a shrinking base risks eligibility on a protocol in retreat.`,
+      cost: 'the trial slice only, at first',
+      time: '10 minutes now, 10 later',
+    };
+  }
+  if (p.chains.length >= 3) {
+    return {
+      text: `Repeat the core action once on ${p.chains[1]}, ${p.name}'s second chain: the protocol runs on ${p.chains.length} chains, and activity on two of them covers eligibility snapshots taken per chain.`,
+      cost: `about ${money(gasFor(p.chains[1]!))} of gas plus a small position`,
+      time: '15 minutes',
+    };
+  }
+  if (age !== null && age < 180) {
+    return {
+      text: `${p.name} has been tracked for only ${age} days, so favour its official quests, testnet-style tasks and early-user programmes over position size: young protocols weight early breadth more than balance.`,
+      cost: `about ${money(gas * 2)} of gas`,
+      time: '20 minutes',
+    };
+  }
+  if (p.chains.length === 2) {
+    return {
+      text: `Split the position across both of ${p.name}'s chains, ${p.chains[0]} and ${p.chains[1]}, rather than concentrating on one, so per-chain snapshots both see the account.`,
+      cost: `about ${money(gasFor(p.chains[1]!))} of gas`,
+      time: '15 minutes',
+    };
+  }
+  if (age !== null && age >= 730) {
+    return {
+      text: `${p.name} has run tokenless for ${age} days (${(age / 365.25).toFixed(1)} years), so read its archived announcements for any earlier points or snapshot rounds and make sure this account predates the next one: with old protocols, account age is the scarce signal.`,
+      cost: 'nothing',
+      time: '15 minutes of reading',
+    };
+  }
+  return {
+    text: `Time the second deposit to ${p.name}'s own rhythm: its seven-day TVL change is ${ch === null ? 'not reported' : `${ch > 0 ? '+' : ''}${ch.toFixed(1)}%`}, so add on a quiet week rather than the day a campaign is announced, when every late account looks identical.`,
+    cost: `about ${money(gas)} of gas`,
+    time: '10 minutes',
+  };
+}
+
+/**
  * A protocol's farm plan: concrete steps with costs and times, derived from its own record —
- * category family, first chain and its gas, TVL-scaled capital, age-scaled hold window.
+ * category family, first chain and its gas, TVL-scaled capital, age-scaled hold window, and one
+ * step tailored to its 7d change, chain spread and age.
  */
 export function farmSteps(p: SnapshotProtocol, age: number | null): string[] {
   const chain = p.chains.length > 0 ? p.chains[0]! : 'its main chain';
@@ -476,6 +571,7 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): string[] {
       cost: `about ${money(gas * 2)} of gas`,
       time: '10 minutes',
     },
+    tailoredStep(p, age, gas, capital),
   ];
   if (family === 'derivatives' || family === 'lending' || family === 'stable') {
     steps.push({
@@ -561,6 +657,15 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
   const { globalMedian, anchors, byCategory } = categoryAnchors(snapshot);
   const board = buildBoard(snapshot, byCategory, globalMedian);
   const live = liveRows(snapshot);
+  const excluded = { live_token: 0, excluded_category: 0, version_suffix: 0, wrapped_staked_name: 0, exchange_prefix: 0 };
+  for (const p of snapshot.protocols) {
+    if (!isPreToken(p)) {
+      excluded.live_token += 1;
+      continue;
+    }
+    const reason = exclusionReason(p);
+    if (reason !== null) excluded[reason] += 1;
+  }
   const radar: RadarData = {
     as_of: snapshot.as_of,
     source: snapshot.source,
@@ -576,6 +681,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
       watchlist_covered: board.filter((r) => r.watchlist).length,
       board_size: board.length,
       live_reference: live.length,
+      excluded,
     },
     anchors,
     rows: board,
