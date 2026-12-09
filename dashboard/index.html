@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Launch Radar — pre-token protocols ranked by implied value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true"></div>
+    <div>
+      <h1>Token Launch Radar</h1>
+      <p class="tagline">Protocols that record no token, ranked by what a token might be worth</p>
+    </div>
+  </div>
+  <div class="meta" id="meta"></div>
+</header>
+
+<section class="stats" id="stats" aria-label="Radar summary"></section>
+
+<section class="panel method" aria-label="How the ranking works">
+  <h2>How to read this radar</h2>
+  <div class="method-grid">
+    <div>
+      <p>Every protocol in the sealed DefiLlama snapshot was scanned. A protocol is <strong>pre-token</strong> when its record carries no market cap, no CoinGecko id and no symbol — it <em>records</em> no token, which is not proof it has none. Wrapped, staked and bridged products of tokens that already trade are set aside, exactly as the house watchlist rule sets them aside.</p>
+      <p>Each pre-token protocol is priced the way the market already prices its live-token peers:</p>
+      <p class="formula">implied = anchor(category) × TVL × damp(TVL) × growth(7d) × age(days tokenless)</p>
+      <p>The <strong>anchor</strong> is the median market-cap-to-TVL multiple of live-token protocols in the same category, shrunk toward the global median so one peer cannot dictate a price. <strong>damp</strong> mildly discounts whale TVL, <strong>growth</strong> follows the seven-day TVL change, and <strong>age</strong> rewards time run tokenless while discounting old protocols whose TVL is shrinking. Open any row to see its full derivation and farm plan.</p>
+    </div>
+    <div>
+      <h3>Category anchors (live peers)</h3>
+      <div id="anchors"></div>
+      <p class="note">Anchors are computed from the snapshot itself: 128 live-token protocols carry a market cap. Each peer's multiple is capped at 2× (above that a token prices more than TVL), a category with few peers blends toward the global median, and the anchor is clamped to 0.05×–1.25×.</p>
+    </div>
+  </div>
+</section>
+
+<section class="panel controls" aria-label="Board controls">
+  <label class="ctl grow">Search
+    <input id="q" type="search" placeholder="Protocol name or slug" autocomplete="off">
+  </label>
+  <label class="ctl">Category
+    <select id="category"></select>
+  </label>
+  <label class="ctl">Chain
+    <select id="chain"></select>
+  </label>
+  <label class="ctl">Sort by
+    <select id="sort">
+      <option value="implied">Implied value</option>
+      <option value="tvl">TVL</option>
+      <option value="growth">7d growth</option>
+      <option value="age">Days tokenless</option>
+    </select>
+  </label>
+  <label class="ctl check">
+    <input id="watchOnly" type="checkbox">
+    <span>Watchlist only</span>
+  </label>
+  <div class="count" id="count" role="status"></div>
+</section>
+
+<div class="board-wrap">
+  <section class="panel board" aria-label="Ranked board">
+    <table id="board">
+      <thead>
+        <tr>
+          <th class="num">Rank</th>
+          <th>Protocol</th>
+          <th>Category</th>
+          <th>Chains</th>
+          <th class="num">TVL</th>
+          <th class="num">7d</th>
+          <th class="num">Implied value</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="empty" id="empty" hidden>No protocol matches these filters. Clear the search or pick another category.</p>
+  </section>
+
+  <aside class="panel detail" id="detail" aria-label="Protocol detail"></aside>
+</div>
+
+<section class="panel live" aria-label="Live-token reference">
+  <h2>Live-token reference — already trading, kept off the board</h2>
+  <p class="note">These protocols already have a token on the market, so the radar never ranks them. They are shown because their market-cap-to-TVL multiples are the anchors that price the board above.</p>
+  <div id="live"></div>
+</section>
+
+<footer class="foot">
+  <p>Implied value is this radar's model claim, computed from the sealed snapshot's own figures; it does not predict whether or when any protocol issues a token. “Records no token” describes the DefiLlama record, not proof that no token exists. Farm plans are activity checklists, not financial advice: verify every contract in the protocol's own app and never pay to claim an airdrop.</p>
+</footer>
+
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
